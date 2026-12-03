@@ -1,0 +1,1551 @@
+---
+title: "Module 3 Project"
+author: "Antonio Monteiro, amonteir"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+set.seed(20261027)
+library(tidyverse)
+```
+
+\newcommand{\E}[1]{\text{E}\left(#1\right)}
+\newcommand{\Var}[1]{\text{Var}\left(#1\right)}
+
+# Directions
+
+The project has 5 parts, one for each topic day of Module 3 - Resample, each in its own file. This is Part A. Complete each question, including the appropriate output.
+This document will be used on the exam. For any question make sure to display any requested output. If you use any AI assistance in implementing the R code, be prepared to explain how the implementation works.
+
+Helpful hint: remember to knit the document periodically to make sure the project can be knit prior to printing out your paper copy before the exam.
+
+# Data
+
+Every part uses the daily record of Capital Bikeshare, the bike-sharing
+system in Washington DC, for the 731 days of 2011 and 2012. Each row is a day.
+`total` counts that day's rentals, split into `casual` riders and
+`registered` members, and `temp` is the day's average temperature in degrees
+Celsius. `data-raw/bikes.R` describes the other columns.
+
+```{r bikes}
+bikes <- read.csv("../../data/bikes.csv")
+n <- nrow(bikes)
+head(bikes)
+```
+
+Days are not independent. A warm week tends to follow a warm week, and
+ridership grew from 2011 to 2012. Part A treats the days as independent, and
+Part C comes back to this.
+
+# Part A: The bootstrap
+
+## A.1
+
+(a) Write `boot_reps(d, stat, B)`, which draws `B` bootstrap samples of the
+rows of the data frame `d` and returns `stat` of each. Use `sample` and
+`replicate`. The statistic takes a data frame, for example
+`function(d) mean(d$total)`. With $B = 2000$, compare the bootstrap SE of the
+mean of `total` with $s / \sqrt n$.
+
+```{r}
+boot_reps <- function(d, stat, B) {
+  # d is a data frame
+  # stat is a function
+  # B is a number of bootstrap replications
+  n <- nrow(d)
+  replicate(B, {
+    i <- sample(n, replace = TRUE)
+    dstar <- d[i, ]
+    stat(dstar)
+  })
+}
+
+f <- function(d) mean(d$total)
+```
+
+```{r}
+breps <- boot_reps(bikes, f, 2000)
+ggplot(data.frame(Tstar = breps), aes(x = Tstar)) + geom_histogram()
+```
+
+```{r}
+sd(breps)
+```
+
+```{r}
+sem <- sqrt(var(bikes$total) / n)
+sem
+``` 
+
+The bootstrap standard error (`r round(sd(breps), 2)`) and the analytical standard error $s/\sqrt{n}$ (`r round(sem, 2)`) agree very closely. Theoretically, the bootstrap SE of the sample mean approximates $s\sqrt{(n-1)/n^2}$, which for $n = 731$ is virtually identical to $s/\sqrt{n}$, differing only slightly due to finite-sample scaling and Monte Carlo variation across $B = 2000$ replications.
+
+
+(b) Plot `total` against `temp`, and compute their correlation $r$. Bootstrap
+$r$ with $B = 2000$, and report the bootstrap SE and the normal, basic and
+percentile 95% intervals.
+
+```{r}
+ggplot(bikes, aes(x = temp, y = total)) + geom_point()
+```
+
+```{r}
+g <- function(d) {
+  cor(d$total, d$temp)
+}
+g(bikes)
+```
+
+```{r}
+cor_reps <- boot_reps(bikes, g, 2000)
+ggplot(data.frame(T = cor_reps), aes(x = T)) + geom_histogram()
+```
+
+```{r}
+cor_sd <- sd(cor_reps)
+cor_sd
+```
+
+```{r}
+alpha <- 0.05
+z <- qnorm(1 - (alpha/2))
+qs <- quantile(cor_reps, c(alpha/2, 1 - alpha/2))
+corT <- g(bikes)
+
+# normal T +/- z SD(T*)
+c(corT - z * sd(cor_reps), corT + z * sd(cor_reps))
+# basic [2T - T*(1 - alpha/2), 2T - T*(alpha/2)]
+c(2 * corT - qs[2], 2 * corT - qs[1])
+# percentile [T*(alpha/2), T*(1 - alpha/2)]
+c(qs[1], qs[2])
+```
+
+
+
+## A.2
+
+The **Gini coefficient** measures how unequal a distribution is. For a
+distribution $F$ with mean $\mu$, and $X$ and $Y$ independent draws from $F$,
+$$G = \frac{\E{|X - Y|}}{2\mu}.$$
+It is 0 when every value is the same, and it approaches 1 when a few values
+are much larger than the rest. Here it measures how unevenly rentals are
+spread over the days.
+
+(a) The plug-in estimator replaces $F$ with $\hat F$, the distribution that
+puts mass $1/n$ on each of $x_1, \ldots, x_n$. Show that this gives
+$$\hat G = \frac{1}{2 \bar x n^2} \sum_{i=1}^n \sum_{j=1}^n |x_i - x_j|.$$
+Hints: if $X$ and $Y$ are independent draws from $\hat F$, what is
+$P(X = x_i, Y = x_j)$? And what is the mean of $\hat F$? How to find 
+average expected (absolute) difference between X and Y?
+
+
+Because $\hat{F}$ places probability mass $1/n$ on each observation $x_1, \ldots, x_n$, the mean of $\hat{F}$ is$$\mu_{\hat{F}} = \E{X} = \sum_{i=1}^n x_i \, P(X = x_i) = \sum_{i=1}^n x_i \left(\frac{1}{n}\right) = \bar{x}.$$For independent draws $X$ and $Y$ from $\hat{F}$, the joint probability of any pair $(x_i, x_j)$ is$$P(X = x_i, Y = x_j) = P(X = x_i)P(Y = x_j) = \left(\frac{1}{n}\right)\left(\frac{1}{n}\right) = \frac{1}{n^2}.$$Taking the expectation of $|X - Y|$ over all $n^2$ pairs gives$$\E{|X - Y|} = \sum_{i=1}^n \sum_{j=1}^n |x_i - x_j| \, P(X = x_i, Y = x_j) = \frac{1}{n^2} \sum_{i=1}^n \sum_{j=1}^n |x_i - x_j|.$$Substituting $\E{|X - Y|}$ and $\mu_{\hat{F}} = \bar{x}$ into $G = \frac{\E{|X - Y|}}{2\mu}$ yields the plug-in estimator:$$\hat{G} = \frac{\frac{1}{n^2} \sum_{i=1}^n \sum_{j=1}^n |x_i - x_j|}{2\bar{x}} = \frac{1}{2 \bar{x} n^2} \sum_{i=1}^n \sum_{j=1}^n |x_i - x_j|.$$
+
+
+(b) Write `gini(x)`. `outer(x, x, "-")` computes every difference
+$x_i - x_j$. The exponential distribution has $G = 1/2$; check `gini` on
+10,000 exponential draws.
+
+```{r}
+gini <- function(x) {
+  n <-length(x)
+  xbar <- mean(x)
+  differences <- outer(x, x, `-`)
+  sum(abs(differences)) / n^2 / xbar / 2
+}
+
+gini(bikes$total)
+gini_exp <- gini(rexp(10000))
+gini_exp
+```
+On 10,000 draws from an exponential distribution, `gini` returns `r round(gini_exp, 4)`, which is very close to the theoretical value $G = 1/2 = 0.5$.
+
+
+(c) Compute $\hat G$ for `casual` and for `registered`, and their difference.
+Bootstrap the difference by resampling days, with $B = 2000$, and report its
+SE and percentile 95% interval. Then compute the SE a second way, taking the
+two Gini coefficients from two independent bootstrap samples of days. Which
+SE is correct, and why is the other one larger?
+
+```{r}
+g_casual <- gini(bikes$casual)
+g_registered <- gini(bikes$registered)
+g_diff <- g_casual - g_registered
+c(casual = g_casual, registered = g_registered, diff = g_diff)
+```
+
+```{r}
+# Method 1: Paired bootstrap (resampling whole days)
+diff_reps_paired <- boot_reps(bikes, function(d) gini(d$casual) - gini(d$registered), 2000)
+se_paired <- sd(diff_reps_paired)
+ci_paired <- quantile(diff_reps_paired, c(0.025, 0.975))
+
+se_paired
+ci_paired
+```
+
+```{r}
+# Method 2: Independent bootstrap samples for each rider type
+cas_reps_ind <- boot_reps(bikes, function(d) gini(d$casual), 2000)
+reg_reps_ind <- boot_reps(bikes, function(d) gini(d$registered), 2000)
+se_ind <- sd(cas_reps_ind - reg_reps_ind)
+
+se_ind
+```
+
+The **first SE (`r round(se_paired, 5)`) is correct** because `casual` and `registered` rentals are measured on the same days, making them paired observations rather than two independent samples. Resampling entire rows preserves the within-day correlation between the two rider groups.
+
+The **second SE (`r round(se_ind, 5)`) is larger** because `casual` and `registered` ridership vary together across days (e.g., favorable weather increases both), creating a positive covariance between $\hat{G}_{\text{casual}}^*$ and $\hat{G}_{\text{registered}}^*$. For any two estimators,
+$$\Var{\hat{G}_{\text{casual}} - \hat{G}_{\text{registered}}} = \Var{\hat{G}_{\text{casual}}} + \Var{\hat{G}_{\text{registered}}} - 2\text{Cov}(\hat{G}_{\text{casual}}, \hat{G}_{\text{registered}}).$$
+Drawing two independent bootstrap samples forces the covariance term to $0$, eliminating the $-2\text{Cov}(\cdot, \cdot)$ reduction and inflating the standard error.
+
+## A.3
+
+(a) A bootstrap sample draws $n$ times with replacement from $n$ days. Show
+that the probability a given day is left out of the sample is
+$(1 - 1/n)^n$. Recall from the "Why 63%" slide in video 1 that $(1 - 1/n)^n \to e^{-1} \approx 0.368$
+as $n \to \infty$.
+
+In a single draw with replacement from $n$ equally likely days, the probability of selecting a specific day is $1/n$, so the probability of not selecting that day is $1 - 1/n$.Because a bootstrap sample consists of $n$ independent draws with replacement, the probability that the given day is omitted from all $n$ draws is the product of the individual miss probabilities:$$\underbrace{\left(1 - \frac{1}{n}\right)\left(1 - \frac{1}{n}\right)\cdots\left(1 - \frac{1}{n}\right)}_{n \text{ factors}} = \left(1 - \frac{1}{n}\right)^n.$$Taking the limit as $n \to \infty$ gives $\lim_{n \to \infty} (1 - 1/n)^n = e^{-1} \approx 0.368$.
+
+(b) The quietest day was October 29, 2012, when Hurricane Sandy reached
+Washington, with `r min(bikes$total)` rentals. Bootstrap the minimum of
+`total` with $B = 2000$. What fraction of the bootstrap minima equal
+`r min(bikes$total)`, and what does (a) predict? Tabulate the values the
+bootstrap minimum takes, and give the percentile 95% interval. Why does the
+bootstrap fail for this statistic?
+
+```{r}
+min_reps <- boot_reps(bikes, function(d) min(d$total), 2000)
+
+obs_min <- min(bikes$total)
+frac_equal <- mean(min_reps == obs_min)
+pred_equal <- 1 - (1 - 1 / n)^n
+
+c(empirical_fraction = frac_equal, predicted_fraction = pred_equal)
+```
+
+```{r}
+table(min_reps)
+quantile(min_reps, c(0.025, 0.975))
+```
+
+A bootstrap sample's minimum equals the observed sample minimum (`r obs_min`) if and only if that quietest day (October 29, 2012) is selected at least once. From (a), the probability it is left out is $(1 - 1/731)^{731} \approx 0.3676$, so (a) predicts a fraction of $1 - (1 - 1/731)^{731} \approx `r round(pred_equal, 4)`$ (about 63.2%). In our simulation, the fraction of bootstrap minima equal to `r obs_min` is `r round(frac_equal, 4)`, matching the theoretical prediction closely.
+
+The bootstrap fails for the minimum for two main reasons:
+
+1. **Discrete point mass:** Instead of approximating a smooth, continuous sampling distribution, the bootstrap distribution places roughly 63.2% of its probability mass on a single value (`r obs_min`) and the remainder on the next few smallest order statistics in the sample.
+2. **Boundary / support restriction:** Because resampling with replacement only draws from observed values, a bootstrap minimum can never fall below the observed sample minimum ($T^* \ge `r obs_min`$). In reality, the true sampling distribution of the minimum extends below the observed sample minimum. As a result, the percentile 95% confidence interval has its lower bound pinned at `r obs_min`, producing a severely biased, one-sided interval with poor coverage.
+
+# Part B
+
+# Data
+
+Part B uses the Capital Bikeshare data from Part A.
+
+# Part B: Leave one out
+
+Part A bootstrapped the Gini coefficient $\hat G$. B.1 and B.2 use the
+jackknife on $\hat G$ for `casual` riders, and B.3 uses cross-validation to
+predict `total` from `temp`.
+
+## B.1(a): The jackknife SE
+
+1. Copy `gini` from A.2, set `x <- bikes$casual`, and compute $\hat G$ for
+   `x`. B.2 uses it.
+2. Write `jack_se(t_loo)`, which takes the $n$ leave-one-out values of a
+   statistic and returns
+   $\sqrt{\frac{n - 1}{n} \sum_{i=1}^n \left(T_{(i)} - \bar T_{(\cdot)}\right)^2}$.
+3. Compute the $n$ leave-one-out values $\hat G_{(i)}$ with `sapply` over
+   `1:n`, using `x[-i]` to drop day $i$. This takes a few seconds.
+4. Compute the jackknife SE, and the bootstrap SE from $B = 2000$ bootstrap
+   samples of `x`. Keep the bootstrap values of $\hat G$ for B.2.
+   
+```{r}
+gini <- function(x) {
+  n <-length(x)
+  xbar <- mean(x)
+  differences <- outer(x, x, `-`)
+  sum(abs(differences)) / n^2 / xbar / 2
+}
+
+gini(bikes$casual)
+```
+
+```{r}
+jack_se <- function(t_loo) {
+  diffsq <- (t_loo - mean(t_loo))^2
+  ss <- sum(diffsq)
+  n <- length(t_loo)
+  sqrt((n - 1) / n * ss)
+}
+```
+
+```{r}
+x <- bikes$casual
+g_hat <- gini(x)
+g_hat
+```
+
+```{r, cache = TRUE}
+# leave one out Gini coeffs
+g_loo <- sapply(1:n, function(i) gini(x[-i]))
+```
+
+```{r}
+gse <- jack_se(g_loo)
+gse
+gini(bikes$casual) + c(-1, 1) * qnorm(0.975) * gse
+```
+  
+```{r, cache = TRUE}
+# bootstrap of Gini coefficient sampling distr
+boot_gini <- replicate(2000, {
+  i <- sample(n, replace = TRUE)
+  gini(bikes$casual[i])
+})
+```
+
+```{r}
+bootse <- sd(boot_gini)
+c(gse, bootse)
+```
+
+
+Do the two SEs agree?
+
+Yes, the two standard errors agree closely. The jackknife SE (`r round(gse, 5)`) and the bootstrap SE (`r round(bootse, 5)`) are nearly identical, differing only slightly due to Monte Carlo variation from the $B = 2000$ bootstrap replications.
+
+## B.1(b): A formula for the leave-one-out values
+
+Each call to `gini` computes all $n^2$ differences $|x_i - x_j|$, and (a)
+calls it $n$ times. Here we find all $n$ values $\hat G_{(i)}$ from one sort
+of the data.
+
+Sort the data, $x_{(1)} \le \cdots \le x_{(n)}$, and let
+$$a_k = \sum_{j=1}^n |x_{(k)} - x_{(j)}|,$$
+the total distance from $x_{(k)}$ to every observation. Work through these
+steps.
+
+1. The $j = k$ term of $a_k$ is 0, so split $a_k$ into the terms with
+   $j < k$ and the terms with $j > k$. For $j < k$, which is larger,
+   $x_{(k)}$ or $x_{(j)}$? Remove the absolute value, count the terms, and
+   show that
+   $$\sum_{j < k} |x_{(k)} - x_{(j)}| = (k - 1) x_{(k)} - \sum_{j < k} x_{(j)}.$$
+2. Do the same for the terms with $j > k$.
+3. Add the two sums and collect the terms in $x_{(k)}$ to show that
+   $$a_k = (2k - n - 1) x_{(k)} - \sum_{j < k} x_{(j)} + \sum_{j > k} x_{(j)}.$$
+4. Sorting does not change a sum, so the double sum in $\hat G$ is
+   $\sum_{i=1}^n \sum_{j=1}^n |x_i - x_j| = \sum_{k=1}^n a_k$. Now leave out
+   $x_{(k)}$. Think of the double sum as an $n \times n$ table with
+   $|x_{(i)} - x_{(j)}|$ in row $i$ and column $j$. Which row and which
+   column are removed, and what does each of them add up to? Show that the
+   double sum over the $n - 1$ observations that are left is
+   $\sum_{j=1}^n a_j - 2 a_k$.
+5. $\hat G_{(k)}$ is $\hat G$ computed from those $n - 1$ observations. Let
+   $\bar x_{(k)}$ be their mean. Show that
+   $$\hat G_{(k)} = \frac{\sum_{j=1}^n a_j - 2 a_k}{2 (n - 1)^2 \, \bar x_{(k)}}.$$
+
+For $j < k$, since the data are sorted in non-decreasing order, $x_{(k)} \ge x_{(j)}$, so $\vert{}x_{(k)} - x_{(j)}\vert{} = x_{(k)} - x_{(j)}$. There are $k - 1$ indices strictly less than $k$ ($j = 1, \ldots, k - 1$), giving$$\sum_{j < k} \vert{}x_{(k)} - x_{(j)}\vert{} = \sum_{j < k} (x_{(k)} - x_{(j)}) = (k - 1) x_{(k)} - \sum_{j < k} x_{(j)}.$$For $j > k$, we have $x_{(j)} \ge x_{(k)}$, so $\vert{}x_{(k)} - x_{(j)}\vert{} = x_{(j)} - x_{(k)}$. There are $n - k$ indices strictly greater than $k$ ($j = k + 1, \ldots, n$), giving$$\sum_{j > k} \vert{}x_{(k)} - x_{(j)}\vert{} = \sum_{j > k} (x_{(j)} - x_{(k)}) = \sum_{j > k} x_{(j)} - (n - k) x_{(k)}.$$Adding the two sums and collecting the $x_{(k)}$ coefficients ($(k - 1) - (n - k) = 2k - n - 1$) yields$$a_k = \sum_{j < k} \vert{}x_{(k)} - x_{(j)}\vert{} + \sum_{j > k} \vert{}x_{(k)} - x_{(j)}\vert{} = (2k - n - 1) x_{(k)} - \sum_{j < k} x_{(j)} + \sum_{j > k} x_{(j)}.$$In the $n \times n$ table of pairwise absolute differences $\vert{}x_{(i)} - x_{(j)}\vert{}$, leaving out $x_{(k)}$ removes row $k$ and column $k$. By symmetry ($\vert{}x_{(k)} - x_{(j)}\vert{} = \vert{}x_{(j)} - x_{(k)}\vert{}$), row $k$ sums to $a_k$ and column $k$ also sums to $a_k$. Their intersection at entry $(k, k)$ is $\vert{}x_{(k)} - x_{(k)}\vert{} = 0$, so no non-zero entry is double-counted when subtracting both. Thus, the double sum over the remaining $n - 1$ observations is$$\sum_{j=1}^n a_j - 2a_k.$$Applying the plug-in Gini formula to the remaining $n - 1$ observations (with sample size $n - 1$, sample mean $\bar{x}_{(k)}$, and double sum $\sum_{j=1}^n a_j - 2a_k$) gives$$\hat{G}_{(k)} = \frac{\sum_{j=1}^n a_j - 2 a_k}{2 (n - 1)^2 \, \bar{x}_{(k)}}.$$
+
+## B.1(c): Implementing the formula
+
+Write `gini_loo(x)`, which returns all $n$ values $\hat G_{(k)}$ without
+`outer` and without a loop.
+
+**Vectorizing.** Arithmetic in R works element by element on whole vectors.
+If `s` is the sorted data, `(2 * (1:n) - n - 1) * s` is the vector of
+$(2k - n - 1) x_{(k)}$ for every $k$ at once. Write every piece of the
+formula this way, as a vector over $k$. A `for` loop over $k$ that computes
+each sum separately does $n$ steps for each of $n$ values of $k$, and that is
+the $n^2$ cost we are trying to avoid.
+
+**Cumulative sums.** `cumsum(s)` returns the running totals, so
+`cumsum(s)[k]` is $x_{(1)} + \cdots + x_{(k)}$. With `cs <- cumsum(s)`,
+
+- $\sum_{j < k} x_{(j)}$ is `cs[k] - s[k]`, the running total without $x_{(k)}$,
+- $\sum_{j > k} x_{(j)}$ is `cs[n] - cs[k]`, the grand total minus the running total,
+- $\bar x_{(k)}$ is `(cs[n] - s[k]) / (n - 1)`.
+
+Drop the `[k]` to get each one for every $k$. For `s <- c(1, 3, 4, 10)`, the
+running totals are 1, 4, 8, 18, the sums below are 0, 1, 4, 8, and the sums
+above are 17, 14, 10, 0.
+
+1. Compute the sums below and above for `s <- c(1, 3, 4, 10)` and check them
+   against the values above.
+2. Compute the vector `a` for that `s`. Check it against the definition,
+   `sapply(s, function(v) sum(abs(v - s)))`.
+3. Write `gini_loo(x)`. Sort `x` first, and use the formula from (b).
+4. Check `gini_loo` on the first 20 days, `z <- x[1:20]`, against
+   `sapply(1:20, function(i) gini(z[-i]))`. `gini_loo` returns the values in
+   sorted order, so compare `sort()` of each with `all.equal`.
+5. Compute the jackknife SE of $\hat G$ with `gini_loo(x)`. It should match
+   (a) to every digit. Why does the order of the leave-one-out values not
+   matter to the jackknife SE?
+   
+```{r}
+# 1. Check sums below and above on s <- c(1, 3, 4, 10)
+s <- c(1, 3, 4, 10)
+cs <- cumsum(s)
+below <- cs - s
+above <- cs[length(s)] - cs
+rbind(below = below, above = above)
+```
+
+```{r}
+# 2. Check vector a against definition
+n_s <- length(s)
+a_s <- (2 * (1:n_s) - n_s - 1) * s - below + above
+all.equal(a_s, sapply(s, function(v) sum(abs(v - s))))
+```
+
+```{r}
+# 3. Vectorized leave-one-out Gini function
+gini_loo <- function(x) {
+  s <- sort(x)
+  n <- length(s)
+  cs <- cumsum(s)
+  below <- cs - s
+  above <- cs[n] - cs
+  a <- (2 * (1:n) - n - 1) * s - below + above
+  xbar_loo <- (cs[n] - s) / (n - 1)
+  (sum(a) - 2 * a) / (2 * (n - 1)^2 * xbar_loo)
+}
+```
+
+```{r}
+# 4. Check on first 20 days
+z <- x[1:20]
+all.equal(sort(gini_loo(z)), sort(sapply(1:20, function(i) gini(z[-i]))))
+```
+
+```{r}
+# 5. Jackknife SE with gini_loo
+g_loo_fast <- gini_loo(x)
+gse_fast <- jack_se(g_loo_fast)
+c(from_a = gse, from_c = gse_fast)
+all.equal(gse, gse_fast)
+```
+
+The order of the leave-one-out values does not affect the jackknife SE because the formula
+$$\widehat{\text{SE}}_{\text{jack}} = \sqrt{\frac{n - 1}{n} \sum_{i=1}^n \left(T_{(i)} - \bar{T}_{(\cdot)}\right)^2}$$
+depends only on the average $\bar{T}_{(\cdot)}$ and the sum of squared deviations from that average. Both operations are symmetric (commutative) sums across all $n$ elements, so permuting the vector leaves the result unchanged.
+
+## B.2: The bootstrap-$t$ interval
+
+The bootstrap-$t$ interval for $G$ needs a jackknife SE inside each bootstrap
+sample.
+
+1. Use `system.time` to time one jackknife SE computed with `gini`, as in
+   B.1(a). The `"elapsed"` entry is in seconds. About how long would
+   $B = 2000$ of them take? Do not run them; multiply.
+2. Time one jackknife SE computed with `gini_loo`.
+3. For $b = 1, \ldots, 2000$, draw a bootstrap sample `xs` of `x`, and
+   compute
+   $W^*_b = (\hat G^*_b - \hat G) / \widehat{\text{SE}}^*_b$,
+   where $\hat G^*_b$ is `gini(xs)` and $\widehat{\text{SE}}^*_b$ is the
+   jackknife SE of `xs` from `gini_loo`. Wrap the loop in `system.time`.
+4. With $\widehat{\text{SE}}$ the jackknife SE from B.1(a), the 95%
+   bootstrap-$t$ interval is
+   $$\left[\hat G - \widehat{\text{SE}} \, W^*_{0.975}, \; \hat G - \widehat{\text{SE}} \, W^*_{0.025}\right],$$
+   where $W^*_p$ is the $p$ quantile of the $W^*_b$. Report it beside the
+   percentile interval from the bootstrap values of B.1(a).
+   
+```{r}
+# 1. Time slow jackknife SE
+time_slow <- system.time(jack_se(sapply(1:n, function(i) gini(x[-i]))))
+time_slow
+est_2000_sec <- time_slow["elapsed"] * 2000
+c(seconds = est_2000_sec, minutes = est_2000_sec / 60)
+```
+
+```{r}
+# 2. Time fast jackknife SE
+time_fast <- system.time(jack_se(gini_loo(x)))
+time_fast
+```
+
+```{r, cache = TRUE}
+# 3. Bootstrap-t loop (B = 2000)
+B <- 2000
+time_boot_t <- system.time({
+  W_star <- replicate(B, {
+    xs <- sample(x, replace = TRUE)
+    g_star <- gini(xs)
+    se_star <- jack_se(gini_loo(xs))
+    (g_star - g_hat) / se_star
+  })
+})
+time_boot_t
+```
+
+```{r}
+# 4. 95% bootstrap-t interval vs. 95% percentile interval
+ci_boot_t <- g_hat - gse * quantile(W_star, c(0.975, 0.025))
+names(ci_boot_t) <- c("2.5%", "97.5%")
+ci_perc <- quantile(boot_gini, c(0.025, 0.975))
+
+rbind(bootstrap_t = ci_boot_t, percentile = ci_perc)
+```
+
+Using the $O(n^2)$ loop in B.1(a), one jackknife SE takes about `r round(time_slow["elapsed"], 2)` seconds, so $B = 2000$ replications would take roughly `r round(est_2000_sec, 0)` seconds (about `r round(est_2000_sec / 60, 1)` minutes). With `gini_loo`, a single jackknife SE takes `r round(time_fast["elapsed"], 4)` seconds, allowing the entire $B = 2000$ bootstrap-$t$ loop to finish in `r round(time_boot_t["elapsed"], 2)` seconds.
+
+The 95% bootstrap-$t$ interval (`r round(ci_boot_t[1], 4)` to `r round(ci_boot_t[2], 4)`) and the 95% percentile interval (`r round(ci_perc[1], 4)` to `r round(ci_perc[2], 4)`) are very close in width, with the bootstrap-$t$ interval shifted slightly higher to account for small-sample skewness in the studentized pivot $W^*$.
+
+## B.3(a): Choosing a degree
+
+The scatterplot in A.1 curves: rentals rise with temperature, then fall on
+the hottest days. Fit polynomials in `temp` of degree $d = 1, \ldots, 10$ and
+choose $d$ by 10-fold cross-validation.
+
+1. Assign each day to a fold, once, with
+   `fold <- sample(rep(1:10, length.out = n))`. `rep` makes 10 labels of
+   nearly equal count, and `sample` shuffles them. Use these folds for every
+   degree, so that degrees are compared on the same splits.
+2. Write `cv_err(d)`, which returns the vector of $n$ held-out errors. For
+   each fold $k$, fit `lm(total ~ poly(temp, d))` to the days not in fold
+   $k$, predict the days in fold $k$ with `predict`, and store
+   `total - prediction` for those days. `test <- fold == k` gives a logical
+   vector that selects them, `bikes[test, ]`, and its complement,
+   `bikes[!test, ]`.
+3. For each $d$, compute the training mean squared error, from the residuals
+   of one fit to all days, and the cross-validated mean squared error,
+   `mean(cv_err(d)^2)`.
+4. Plot both against $d$. Which degree does cross-validation choose? Why
+   does training error keep falling?
+   
+```{r}
+# 1. Assign folds once
+fold <- sample(rep(1:10, length.out = n))
+
+# 2. Held-out error function
+cv_err <- function(d) {
+  errs <- numeric(n)
+  for (k in 1:10) {
+    test <- fold == k
+    fit <- lm(total ~ poly(temp, d), data = bikes[!test, ])
+    pred <- predict(fit, newdata = bikes[test, ])
+    errs[test] <- bikes$total[test] - pred
+  }
+  errs
+}
+
+# 3. Training MSE and CV MSE for degrees 1 to 10
+degrees <- 1:10
+train_mse <- sapply(degrees, function(d) {
+  fit_all <- lm(total ~ poly(temp, d), data = bikes)
+  mean(resid(fit_all)^2)
+})
+cv_mse <- sapply(degrees, function(d) mean(cv_err(d)^2))
+
+mse_tbl <- data.frame(degree = degrees, train_mse = train_mse, cv_mse = cv_mse)
+mse_tbl
+```
+
+```{r}
+# 4. Plot training and CV MSE
+mse_long <- pivot_longer(mse_tbl, cols = c(train_mse, cv_mse),
+                         names_to = "type", values_to = "mse")
+ggplot(mse_long, aes(x = degree, y = mse, color = type)) +
+  geom_line() +
+  geom_point() +
+  scale_x_continuous(breaks = 1:10) +
+  labs(y = "Mean Squared Error", x = "Polynomial Degree (d)")
+```
+
+```{r}
+d_best <- degrees[which.min(cv_mse)]
+d_best
+```
+
+Cross-validation chooses **degree $d = `r d_best`$**, where the cross-validated MSE reaches its minimum (`r round(min(cv_mse), 1)`).
+
+Training error keeps falling monotonically as $d$ increases because polynomial models of degrees $1, \ldots, 10$ are nested: each higher degree adds another free parameter while retaining all lower-order terms, so ordinary least squares can always achieve a smaller (or equal) residual sum of squares on the training data by fitting idiosyncratic noise rather than the true underlying relationship.
+
+## B.3(b): A different loss
+
+Capital Bikeshare plans how many bikes to have available from a predicted
+number of rentals. Running short costs more than having spare bikes, so score
+predictions with the pinball loss with $\tau = 0.9$, under which predicting
+too few costs 9 times as much as predicting too many.
+
+1. Write `pinball(e, tau = 0.9)` for $e = y - \hat y$: $\tau e$ when $e > 0$,
+   and $(1 - \tau)(-e)$ otherwise. `ifelse` works on a whole vector.
+2. Add an argument `shift` to `cv_err`. When `shift = TRUE`, the prediction
+   for fold $k$ is $\hat f(x) + c$, where $c$ is the 0.9 quantile of the
+   residuals of that fold's fit, `quantile(resid(fit), 0.9)`.
+3. With the degree chosen in (a), compute the cross-validated pinball loss of
+   the fitted value $\hat f(x)$ and of the shifted prediction. Use the same
+   folds.
+4. For each, what fraction of held-out days had more rentals than predicted?
+   Why is it about 10% for the shifted prediction?
+
+```{r}
+# 1. Pinball loss function
+pinball <- function(e, tau = 0.9) {
+  ifelse(e > 0, tau * e, (1 - tau) * (-e))
+}
+
+# 2. Update cv_err with shift option
+cv_err <- function(d, shift = FALSE) {
+  errs <- numeric(n)
+  for (k in 1:10) {
+    test <- fold == k
+    fit <- lm(total ~ poly(temp, d), data = bikes[!test, ])
+    pred <- predict(fit, newdata = bikes[test, ])
+    if (shift) {
+      pred <- pred + quantile(resid(fit), 0.9)
+    }
+    errs[test] <- bikes$total[test] - pred
+  }
+  errs
+}
+
+# 3. Cross-validated pinball loss for unshifted vs. shifted predictions
+err_unshifted <- cv_err(d_best, shift = FALSE)
+err_shifted <- cv_err(d_best, shift = TRUE)
+
+loss_unshifted <- mean(pinball(err_unshifted))
+loss_shifted <- mean(pinball(err_shifted))
+c(unshifted_pinball = loss_unshifted, shifted_pinball = loss_shifted)
+```
+
+```{r}
+# 4. Fraction of held-out days with more rentals than predicted (e > 0)
+frac_short_unshifted <- mean(err_unshifted > 0)
+frac_short_shifted <- mean(err_shifted > 0)
+c(unshifted_shortfall = frac_short_unshifted, shifted_shortfall = frac_short_shifted)
+```
+
+Under the $\tau = 0.9$ pinball loss, shifting the predictions upward reduces the cross-validated loss from `r round(loss_unshifted, 1)` to `r round(loss_shifted, 1)`.
+
+For the unshifted fit, `r round(100 * frac_short_unshifted, 1)`% of held-out days had more rentals than predicted ($y > \hat{f}(x)$), whereas for the shifted prediction, only `r round(100 * frac_short_shifted, 1)`% did. This happens because adding the 0.9 sample quantile of the training residuals, $c = q_{0.9}(e_{\text{train}})$, sets the shifted prediction to $\hat{y}_{\text{shift}} = \hat{f}(x) + c$. A held-out day exceeds this prediction if and only if its unshifted residual exceeds $c$:
+$$y > \hat{f}(x) + c \iff y - \hat{f}(x) > q_{0.9}(e_{\text{train}}).$$
+Because 90% of training residuals fall at or below their 0.9 quantile and the held-out folds come from the same distribution, roughly $1 - 0.9 = 10\%$ of held-out days exceed the shifted prediction.
+
+# Part C
+
+# Data
+
+Part C uses the Capital Bikeshare data from Part A.
+
+# Part C: Resampling structured data
+
+Part A treated the 731 days as independent. C.1 asks whether 2012 was warmer
+than 2011, using the block bootstrap to keep nearby days together. C.2
+compares three ways to bootstrap a regression slope when the error variance
+changes with $x$, then resamples within each year to compare the two years.
+
+## C.1(a): A seasonal cycle and its residuals
+
+Temperature is not stationary: it follows a yearly cycle. Model it as a cycle
+plus a 2012 effect plus stationary noise $Z_t$,
+$$\text{temp}_t = \beta_0 + \beta_1 \, \text{y2012}_t + \text{cycle}(d_t) + Z_t,$$
+where $d_t$ is the day of the year and y2012 is 1 for days in 2012. The code
+below fits the model. The sines and cosines fit a smooth yearly cycle.
+
+```{r cycle}
+bikes$y2012 <- as.numeric(bikes$year == 2012)
+bikes$d <- as.numeric(format(as.Date(bikes$date), "%j"))   # day of the year
+fit_temp <- lm(temp ~ y2012 + sin(2 * pi * d / 365) + cos(2 * pi * d / 365) +
+                 sin(4 * pi * d / 365) + cos(4 * pi * d / 365), data = bikes)
+z <- resid(fit_temp)
+ggplot(data.frame(date = as.Date(bikes$date), temp = bikes$temp,
+                  fitted = fitted(fit_temp)), aes(date, temp)) +
+  geom_point(alpha = 0.4) + geom_line(aes(y = fitted))
+```
+
+1. Report the coefficient of `y2012` and its SE from `summary(fit_temp)`.
+
+```{r}
+c(summary(fit_temp)$coefficients["y2012", "Estimate"],
+summary(fit_temp)$coefficients["y2012", "Std. Error"])
+```
+
+2. Compute the lag-1 autocorrelation of the residuals `z`, and the
+   autocorrelations to lag 14. By about which lag are they near 0?
+   
+```{r}
+acf(z, lag.max = 20)
+```
+
+```{r}
+acf_vals <- acf(z, lag.max = 14, plot = FALSE)$acf[, 1, 1]
+names(acf_vals) <- 0:14
+
+# Lag-1 autocorrelation and lags 1 to 14
+acf_vals["1"]
+acf_vals[-1]
+```
+
+The lag-1 autocorrelation of the temperature residuals is `r round(acf_vals["1"], 3)`, showing strong day-to-day persistence. The autocorrelations decay steadily and reach near 0 by around **lag 8 to 10** (roughly one to one-and-a-half weeks).
+
+## C.1(b): The block bootstrap
+
+`block_boot` is the moving block bootstrap from the deck. `effect(zs)` adds a
+resampled residual series `zs` to the fitted values and returns the refitted
+`y2012` coefficient. `lm.fit` refits with the same columns much faster than
+`lm`.
+
+```{r block-fns}
+block_boot <- function(x, stat, B, l) {
+  n <- length(x)
+  replicate(B, {
+    xs <- c()
+    while (length(xs) < n) {
+      i <- sample(n - l + 1, 1)
+      xs <- c(xs, x[i:(i + l - 1)])
+    }
+    stat(xs[1:n])
+  })
+}
+X <- model.matrix(fit_temp)
+effect <- function(zs) coef(lm.fit(X, fitted(fit_temp) + zs))[["y2012"]]
+```
+
+1. Compute the block bootstrap SE of the 2012 effect for
+   `ls <- c(1, 3, 5, 7, 10, 14, 21, 30, 45)` with $B = 2000$, and plot it
+   against $\ell$.
+2. Which $\ell$ gives about the SE from `summary`, and why? Choose an $\ell$
+   where the SE has leveled off.
+3. Report the 95% normal interval for the 2012 effect with your $\ell$, and
+   with the SE from `summary`. Was 2012 warmer than 2011?
+   
+```{r, cache = TRUE}
+ls <- c(1, 3, 5, 7, 10, 14, 21, 30, 45)
+blocks_sds <- map_dbl(ls, ~ sd(block_boot(z, effect, 2000, .x)))
+```
+
+```{r}
+tbl <- data.frame(l = ls, sd = blocks_sds)
+tbl
+```
+
+```{r}
+ggplot(tbl, aes(x = l, y = sd)) + geom_line()
+```
+
+```{r}
+est_2012 <- coef(fit_temp)[["y2012"]]
+se_ols <- summary(fit_temp)$coefficients["y2012", "Std. Error"]
+se_block <- blocks_sds[7]  # l = 21
+
+ci_block <- est_2012 + c(-1, 1) * qnorm(0.975) * se_block
+ci_ols <- est_2012 + c(-1, 1) * qnorm(0.975) * se_ols
+
+rbind(block_l21 = ci_block, summary_ols = ci_ols)
+```
+
+* **Which $\ell$ matches `summary` and why:** Block length **$\ell = 1$** gives a bootstrap SE (`r round(blocks_sds[1], 3)`) nearly identical to the SE from `summary(fit_temp)` (`r round(se_ols, 3)`). With $\ell = 1$, the block bootstrap resamples single days independently with replacement, destroying the temporal autocorrelation in the residuals and reproducing the i.i.d. error assumption used by ordinary least squares.
+* **Choice of $\ell$:** As $\ell$ grows, the block bootstrap preserves short-range dependence and the SE increases until leveling off around **$\ell = 21$** (`r round(se_block, 3)`), which is well past the ~8–10 day correlation range seen in the ACF plot.
+* **Was 2012 warmer than 2011?** Yes. The estimated 2012 effect is `+`r round(est_2012, 2)`$^\circ\text{C}$, and even after accounting for serial correlation with the wider block bootstrap 95% confidence interval (`r round(ci_block[1], 2)` to `r round(ci_block[2], 2)`$^\circ\text{C}$), the entire interval lies strictly above 0.
+
+
+  
+
+## C.2(a): Three bootstraps for a slope
+
+Now fit `casual ~ temp` to all days. As in Part A, treat the days as
+independent.
+
+```{r casual}
+fit_casual <- lm(casual ~ temp, data = bikes)
+x <- bikes$temp
+y <- bikes$casual
+y_hat <- fitted(fit_casual)
+e <- resid(fit_casual)
+ggplot(data.frame(temp = x, e), aes(temp, e)) + geom_point(alpha = 0.4) +
+  geom_hline(yintercept = 0, lty = 2)
+far <- order(-abs(x - mean(x)))[1:10]   # the 10 days farthest from the mean temp
+```
+
+The spread of the residuals grows with temperature.
+
+1. Bootstrap the slope `cov(x, y) / var(x)` with $B = 2000$ by resampling
+   cases, resampling errors, and the wild bootstrap. Report the three SEs
+   and the SE from `summary(fit_casual)`.
+2. The days farthest from the mean temperature have the most influence on
+   the slope. Compare the mean $|e_i|$ for the 10 days in `far` with the mean
+   $|e_i|$ for all days.
+3. Use (2) to explain why resampling errors disagrees with the wild
+   bootstrap here.
+   
+```{r, cache = TRUE}
+slope_fn <- function(x, y) cov(x, y) / var(x)
+
+# 1. Three bootstrap SEs and summary SE
+boot_cases <- replicate(2000, {
+  i <- sample(length(x), replace = TRUE)
+  slope_fn(x[i], y[i])
+})
+
+boot_errors <- replicate(2000, {
+  ystar <- y_hat + sample(e, replace = TRUE)
+  slope_fn(x, ystar)
+})
+
+boot_wild <- replicate(2000, {
+  ystar <- y_hat + e * sample(c(-1, 1), length(e), replace = TRUE)
+  slope_fn(x, ystar)
+})
+
+se_summary <- summary(fit_casual)$coefficients["temp", "Std. Error"]
+
+c(cases = sd(boot_cases),
+  errors = sd(boot_errors),
+  wild = sd(boot_wild),
+  summary = se_summary)
+```
+
+```{r}
+# 2. Mean |e_i| for the 10 days farthest from mean temp vs. all days
+c(mean_abs_far = mean(abs(e[far])),
+  mean_abs_all = mean(abs(e)))
+```
+
+For the 10 days farthest from the mean temperature (which are the coldest winter days in the dataset), the mean absolute residual is only `r round(mean(abs(e[far])), 1)`, compared to `r round(mean(abs(e)), 1)` across all days.
+
+**Why resampling errors disagrees with the wild bootstrap:** The variance of an OLS slope estimator depends heavily on the error variance at high-leverage observations (days where $(x_i - \bar{x})^2$ is large). 
+
+* **Resampling errors** draws $e_i^*$ independently from all residuals with equal probability, forcing a constant homoskedastic error variance $\hat{\sigma}^2 = \frac{1}{n}\sum e_i^2$ at every temperature. Because it replaces the true temperature-dependent error spreads with the overall average variance, its SE (`r round(sd(boot_errors), 3)`) agrees with the naive OLS SE from `summary` (`r round(se_summary, 3)`).
+* The **wild bootstrap** ($e_i^* = \pm e_i$) keeps each residual attached to its own $x_i$, preserving the actual heteroskedastic error spread at each temperature—including the true error magnitudes on high-leverage days—so its SE (`r round(sd(boot_wild), 3)`) agrees with the cases bootstrap (`r round(sd(boot_cases), 3)`) rather than the constant-variance SE.
+
+
+
+## C.2(b): Comparing the two years
+
+Did ridership grow from 2011 to 2012? Treat the two years as strata.
+`bikes |> group_by(year) |> slice_sample(prop = 1, replace = TRUE)` draws one
+bootstrap sample that resamples days within each year.
+
+1. Compute the median of `total` in each year, and the difference, 2012
+   minus 2011.
+2. Bootstrap the difference with $B = 2000$, resampling days within each
+   year.
+3. Report the bootstrap SE and the 95% percentile interval. Why resample
+   within each year rather than all 731 days?
+
+```{r}
+# 1. Annual medians and difference (2012 minus 2011)
+med_2011 <- median(bikes$total[bikes$year == 2011])
+med_2012 <- median(bikes$total[bikes$year == 2012])
+med_diff <- med_2012 - med_2011
+
+c(median_2011 = med_2011, median_2012 = med_2012, diff_2012_minus_2011 = med_diff)
+```
+
+```{r, cache = TRUE}
+# 2. Stratified bootstrap within each year (B = 2000)
+tot_2011 <- bikes$total[bikes$year == 2011]
+tot_2012 <- bikes$total[bikes$year == 2012]
+
+boot_med_diff <- replicate(2000, {
+  median(sample(tot_2012, replace = TRUE)) - median(sample(tot_2011, replace = TRUE))
+})
+```
+
+```{r}
+# 3. Bootstrap SE and 95% percentile interval
+se_med_diff <- sd(boot_med_diff)
+ci_med_diff <- quantile(boot_med_diff, c(0.025, 0.975))
+
+se_med_diff
+ci_med_diff
+```
+
+The bootstrap SE for the difference in median daily rentals is `r round(se_med_diff, 1)`, and the 95% percentile interval is (`r round(ci_med_diff[1], 1)`, `r round(ci_med_diff[2], 1)`), providing clear evidence that ridership grew substantially from 2011 to 2012.
+
+We resample **within each year** rather than pooling all 731 days because 2011 ($n = 365$) and 2012 ($n = 366$) are two distinct strata with fixed sample sizes. Stratified resampling preserves the exact number of observations in each year across every bootstrap replicate, whereas resampling from all 731 days together would let the yearly sample sizes fluctuate randomly from replicate to replicate and distort the sampling distribution of the two-sample difference.
+
+# Part D
+
+# Data
+
+Part D uses the Capital Bikeshare data from Part A.
+
+# Part D: Permutation tests
+
+D.1 compares each Saturday with the Sunday after it, using sign flips. D.2
+and D.3 compare working days with weekends and holidays by shuffling labels.
+Treat the days as independent throughout.
+
+## D.1(a): Saturdays and Sundays
+
+1. `sat <- which(bikes$weekday == 6)` gives the rows of the Saturdays, and
+   the row after each is a Sunday. Compute
+   `d <- bikes$total[sat] - bikes$total[sat + 1]`, Saturday minus Sunday for
+   each weekend.
+2. Under $H_0$, each $D_i$ is symmetric about 0. Using
+   $T = \bar D$, draw $B = 10000$ random sign patterns with
+   `sample(c(-1, 1), length(d), replace = TRUE)`, and compute $T$ for each,
+   with the signs applied to `abs(d)`.
+3. The null distribution is symmetric about 0, so the two-sided $p$-value
+   is $(1 + \#\{|T^*_b| \ge |T|\}) / (B + 1)$. Report $T$ and the $p$-
+   
+```{r}
+sat <- which(bikes$weekday == 6)
+d <- bikes$total[sat] - bikes$total[sat + 1]
+```
+
+```{r}
+nsats <- length(d)
+absd <- abs(d)
+B <- 10000
+d_means <- replicate(B, {
+  s <- sample(c(-1,1), nsats, replace = TRUE)
+  dstar <- s * absd
+  mean(dstar)
+})
+
+hist(d_means)
+```
+
+pvalue:
+```{r}
+tmp <- c(mean(d), d_means)
+mean(abs(tmp) >= abs(mean(d)))
+mean(d)
+```
+
+
+
+## D.1(b): An interval by inverting the test
+
+To test $H_0$: symmetric about $\theta_0$, flip the signs of $D_i - \theta_0$.
+One matrix of sign patterns serves every $\theta_0$.
+
+1. Make `S`, a $10000 \times 105$ matrix of random signs, with
+   `matrix(sample(c(-1, 1), 10000 * 105, replace = TRUE), 10000)`.
+2. For row $b$ of `S`,
+   $$T^*_b(\theta_0) = \frac{1}{n} \sum_i S_{bi} (d_i - \theta_0) = \frac{1}{n} \sum_i S_{bi} d_i - \theta_0 \frac{1}{n} \sum_i S_{bi}.$$
+   Compute the first term for every row at once with `S %*% d / length(d)`,
+   and the second with `rowMeans(S)`.
+3. Write `p_two(theta0)`, which returns the two-sided $p$-value of
+   $T = \bar d - \theta_0$.
+4. Use `map_dbl` to compute `p_two` for `seq(-200, 800, by = 2)`, and report
+   the smallest and largest $\theta_0$ with $p > 0.05$. Compare this 95%
+   interval with `t.test(d)$conf.int`.
+   
+
+```{r}
+# 1. 10000 x 105 matrix of random signs
+S <- matrix(sample(c(-1, 1), 10000 * 105, replace = TRUE), 10000)
+
+# 2. Precompute the two terms for T*_b(theta0)
+term1 <- as.vector(S %*% d / length(d))
+term2 <- rowMeans(S)
+
+# 3. Two-sided p-value function for H0: symmetric about theta0
+p_two <- function(theta0) {
+  t_obs <- mean(d) - theta0
+  t_star <- term1 - theta0 * term2
+  (1 + sum(abs(t_star) >= abs(t_obs))) / (nrow(S) + 1)
+}
+
+# 4. Grid search over theta0 in [-200, 800] by 2
+thetas <- seq(-200, 800, by = 2)
+pvals <- map_dbl(thetas, p_two)
+
+ci_inv <- range(thetas[pvals > 0.05])
+ci_ttest <- as.numeric(t.test(d)$conf.int)
+
+rbind(inverted_perm = ci_inv, t_test = ci_ttest)
+```
+
+The 95% confidence interval obtained by inverting the sign-flip permutation test (`r ci_inv[1]` to `r ci_inv[2]`) agrees very closely with the parametric 95% $t$-interval (`r round(ci_ttest[1], 1)` to `r round(ci_ttest[2], 1)`). Because the sample of $n = 105$ weekend differences is moderately large and roughly symmetric, the permutation null distribution is closely approximated by a normal/$t$ distribution, yielding nearly identical bounds (up to the grid resolution of 2).
+
+
+
+## D.2(a): Working days and the rest
+
+`workingday` is 1 for the `r sum(bikes$workingday)` days that are neither
+weekends nor holidays. Test whether `total` has the same distribution on
+working days as on the other days.
+
+1. Let `g <- bikes$workingday == 1` and `z <- bikes$total`. Write
+   `three(z, g)`, which returns the difference in means, the difference in
+   medians, and the Kolmogorov-Smirnov statistic
+   $\max_x |\hat F(x) - \hat G(x)|$ between the two groups. For KS, evaluate
+   `ecdf(z[g])` and `ecdf(z[!g])` at `sort(unique(z))`.
+2. Shuffle the labels with `sample(g)` $B = 4000$ times, computing all three
+   statistics on each shuffle.
+3. Report the three $p$-values, $(1 + \#\{|T^*_b| \ge |T|\}) / (B + 1)$.
+4. Find the value of `total` where the two empirical CDFs are farthest apart,
+   and the fraction of each group below it. What difference did KS find?
+   
+```{r}
+g <- bikes$workingday == 1
+z <- bikes$total
+
+mean_diff <- function(z, g) mean(z[g]) - mean(z[!g])
+median_diff <- function(z, g) median(z[g]) - median(z[!g])
+ks_stat <- function(z, g) {
+  u <- sort(unique(z))
+  max(abs(ecdf(z[g])(u) - ecdf(z[!g])(u)))
+}
+
+three <- function(z, g) {
+  c(mean = mean_diff(z, g),
+    median = median_diff(z, g),
+    ks = ks_stat(z, g))
+}
+
+t3 <- three(z, g)
+t3
+```
+
+```{r, cache = TRUE}
+B <- 4000
+perm3 <- replicate(B, three(z, sample(g)))
+(1 + rowSums(abs(perm3) >= abs(t3))) / (B + 1)
+```
+
+```{r}
+u <- sort(unique(z))
+ecdfworkdays <- ecdf(z[g])
+ecdfoffdays <- ecdf(z[!g])
+ecdfdiffs <- ecdfworkdays(u) - ecdfoffdays(u)
+
+idx <- which.max(abs(ecdfdiffs))
+max_total <- u[idx]
+
+c(total_at_max = max_total,
+  frac_working_below = ecdfworkdays(max_total),
+  frac_nonworking_below = ecdfoffdays(max_total))
+```
+
+The two empirical CDFs are farthest apart at **`total` = `r max_total`**, where `r round(100 * ecdfworkdays(max_total), 1)`% of working days fall at or below `r max_total` compared to `r round(100 * ecdfoffdays(max_total), 1)`% of weekends and holidays.
+
+While the permutation tests for the difference in means and medians do not reject at the 5% level, the KS test detects a significant difference in **distribution shape and spread**. Working days have a steady commuter floor (fewer days with low ridership), whereas weekends and holidays depend much more heavily on weather and leisure demand, producing a wider spread with noticeably more low-ridership days.
+
+## D.2(b): Ranks
+
+1. Replace `z` by `rank(z)`, and let $W$ be the sum of the ranks of the
+   working days.
+2. Under $H_0$, $W$ has mean $m(N + 1)/2$, with $m$ working days out of
+   $N = 731$. Shuffle the labels $B = 4000$ times, and compute the two-sided
+   $p$-value from $|W^* - m(N + 1)/2| \ge |W - m(N + 1)/2|$.
+3. Compare with `wilcox.test(z[g], z[!g])$p.value`.
+
+```{r}
+r <- rank(z)
+W <- sum(r[g])
+W
+```
+
+```{r}
+ng <- sum(g)
+
+perm_w <- replicate(B, sample(1:length(z), ng) |> sum())
+
+mid <- sum(g) * (length(z) + 1) / 2 # mean sum of ranks for ng out of length(z)
+
+(1 + (sum(abs(perm_w - mid) >= abs(W - mid)))) / (B + 1)
+```
+
+```{r}
+p_perm_w <- (1 + sum(abs(perm_w - mid) >= abs(W - mid))) / (B + 1)
+p_wilcox <- wilcox.test(z[g], z[!g])$p.value
+
+c(perm_rank_p = p_perm_w, wilcox_test_p = p_wilcox)
+```
+
+The permutation $p$-value on the rank sum (`r round(p_perm_w, 4)`) and the $p$-value from `wilcox.test` (`r round(p_wilcox, 4)`) agree closely, as the Wilcoxon rank-sum test is testing the exact same rank-sum statistic using a normal approximation (with continuity correction) to the null distribution.
+
+
+## D.3: Unequal spreads
+
+Casual riders differ between the two groups in both mean and spread. To ask
+whether the permutation test of the difference in means can be trusted as a
+test of **equal means**, build two populations with equal means and the
+observed spreads.
+
+1. Report the number of days, the mean, and the SD of `casual` in each group.
+2. Center each group at 0: within `group_by(workingday)`, `mutate` a column
+   `casual - mean(casual)`, and `pull` it out as a vector `centered`.
+3. Simulate $R = 500$ datasets. In each, resample the centered values of each
+   group with replacement, keeping the group sizes, so both populations have
+   mean 0. Run two permutation tests with $B = 400$ shuffles each: one with
+   the difference in means, and one with Welch's statistic
+   $$\frac{\bar X - \bar Y}{\sqrt{s_X^2 / m + s_Y^2 / n}}.$$
+   Record whether each two-sided $p$-value is at most 0.05.
+4. Report the rejection rate of each test. Which test has the right size for
+   equal means? Use the group sizes and SDs from step 1 to explain the other.
+
+```{r}
+# 1. Group sizes, means, and SDs of casual riders by workingday
+group_stats <- bikes |>
+  group_by(workingday) |>
+  summarize(n = n(),
+            mean_casual = mean(casual),
+            sd_casual = sd(casual))
+group_stats
+```
+
+```{r}
+# 2. Center each group at 0
+centered <- bikes |>
+  group_by(workingday) |>
+  mutate(c_casual = casual - mean(casual)) |>
+  pull(c_casual)
+```
+
+```{r, cache = TRUE}
+# 3. Simulate R = 500 datasets from the equal-mean, unequal-spread populations
+R <- 500
+B_inner <- 400
+idx_work <- which(g)
+idx_off <- which(!g)
+m <- length(idx_work)
+n_off <- length(idx_off)
+N <- length(g)
+
+# Pre-generate B_inner shuffled label matrices (N x B_inner) to vectorize inner tests
+G_shuf <- replicate(B_inner, sample(g))
+
+rejects <- replicate(R, {
+  # Resample within each centered group with replacement
+  sim_z <- numeric(N)
+  sim_z[idx_work] <- sample(centered[idx_work], m, replace = TRUE)
+  sim_z[idx_off] <- sample(centered[idx_off], n_off, replace = TRUE)
+
+  # Observed statistics for this simulated dataset
+  mx_obs <- mean(sim_z[idx_work])
+  my_obs <- mean(sim_z[idx_off])
+  diff_obs <- mx_obs - my_obs
+  welch_obs <- diff_obs / sqrt(var(sim_z[idx_work]) / m + var(sim_z[idx_off]) / n_off)
+
+  # Vectorized B_inner = 400 shuffles for both statistics
+  sx <- as.vector(crossprod(G_shuf, sim_z))
+  sy <- sum(sim_z) - sx
+  mx <- sx / m
+  my <- sy / n_off
+  diff_star <- mx - my
+
+  sx2 <- as.vector(crossprod(G_shuf, sim_z^2))
+  sy2 <- sum(sim_z^2) - sx2
+  vx <- (sx2 - m * mx^2) / (m - 1)
+  vy <- (sy2 - n_off * my^2) / (n_off - 1)
+  welch_star <- diff_star / sqrt(vx / m + vy / n_off)
+
+  p_diff <- (1 + sum(abs(diff_star) >= abs(diff_obs))) / (B_inner + 1)
+  p_welch <- (1 + sum(abs(welch_star) >= abs(welch_obs))) / (B_inner + 1)
+
+  c(diff_means = p_diff <= 0.05, welch = p_welch <= 0.05)
+})
+
+# 4. Rejection rates (empirical Type I error rates)
+rowMeans(rejects)
+```
+
+**Welch's permutation test** has the right size for testing equal means, rejecting at roughly the nominal $\alpha = 0.05$ rate (`r round(rowMeans(rejects)["welch"], 3)`), whereas the **difference-in-means permutation test** is severely anti-conservative, rejecting at a rate of `r round(rowMeans(rejects)["diff_means"], 3)`.
+
+**Why the difference-in-means test over-rejects:** From step 1, working days have a **larger sample size** ($m = 500$) but a **much smaller SD** (`r round(group_stats$sd_casual[group_stats$workingday == 1], 1)`), while weekends and holidays have a **smaller sample size** ($n = 231$) and a **much larger SD** (`r round(group_stats$sd_casual[group_stats$workingday == 0], 1)`). Under $H_0: \mu_X = \mu_Y$, the true sampling variance of $\bar{X} - \bar{Y}$ is
+$$\Var{\bar{X} - \bar{Y}} = \frac{\sigma_X^2}{m} + \frac{\sigma_Y^2}{n},$$
+which is dominated by the large variance $\sigma_Y^2$ divided by the smaller sample size $n = 231$.
+
+When the difference-in-means permutation test shuffles labels across all $731$ days, it mixes the two groups together and produces a null distribution whose variance corresponds to the pooled variance $\sigma_{\text{pool}}^2 \left(\frac{1}{m} + \frac{1}{n}\right)$. Because the larger group ($m = 500$) has the smaller SD, $\sigma_{\text{pool}}^2$ is pulled heavily downward, making the permutation null distribution **too narrow** relative to the true sampling distribution of $\bar{X} - \bar{Y}$ and causing frequent false rejections. Dividing by the separate-variance standard error $\sqrt{s_X^2/m + s_Y^2/n}$ in Welch's statistic accounts for the unequal group spreads and sizes, restoring the proper 5% test size.
+
+# Part E
+
+# Directions
+
+The project has 5 parts, one for each topic day of Module 3 - Resample, each in its own file. This is Part E. Complete each question, including the appropriate output.
+This document will be used on the exam. For any question make sure to display any requested output. If you use any AI assistance in implementing the R code, be prepared to explain how the implementation works.
+
+This part is turn-in 3.5, worth 1 point for completion. Knit it to HTML and upload the `.html` file to Canvas.
+
+Helpful hint: remember to knit the document periodically to make sure the project can be knit prior to printing out your paper copy before the exam.
+
+# Data
+
+Part E uses the Capital Bikeshare data from Part A. `type` splits the days
+that are not working days into weekends and holidays.
+
+```{r}
+bikes <- read.csv("../../data/bikes.csv") %>%
+  mutate(type = case_when(workingday == 1 ~ "working",
+                          weekday %in% c(0, 6) ~ "weekend",
+                          TRUE ~ "holiday"))
+count(bikes, type)
+pval <- function(t_null, t_obs) (1 + sum(t_null >= t_obs)) / (length(t_null) + 1)
+plot_null <- function(t_null, t_obs) {
+  ggplot(tibble(t = t_null), aes(t)) + geom_histogram(bins = 40) +
+    geom_vline(xintercept = t_obs, color = "red")
+}
+```
+
+`pval()` gives a one-sided permutation $p$-value. `plot_null()` draws the
+null distribution from the shuffles, with the observed value in red.
+
+# Part E: Permutation tests for vectors and tables
+
+E.1 and E.2 are worked in class. E.1 asks whether holidays look like weekends
+or like working days, using each day's vector (`casual`, `registered`). E.2
+tests whether humidity and rentals are independent. E.3 is done outside class
+and combines the two. Treat the days as independent throughout.
+
+## E.1: The energy test (in class)
+
+Do riders treat holidays like working days or like weekends? Holidays fall
+on weekdays, but most people do not work. Each day gives a vector
+$X_i$ = (`casual`, `registered`). Test two hypotheses:
+
+- $H_0$: holidays and working days have the same distribution of $X_i$.
+- $H_0$: holidays and weekends have the same distribution of $X_i$.
+
+Pool the two samples, of sizes $m$ and $n$, into $Z_1, \ldots, Z_{m + n}$, and
+let $D_{ij} = \|Z_i - Z_j\|$, the Euclidean distance
+$\sqrt{\sum_k (Z_{ik} - Z_{jk})^2}$. The energy statistic is
+$$\widehat E = \frac{2}{mn} \sum_{i \in X, \, j \in Y} D_{ij} - \frac{1}{m^2} \sum_{i, j \in X} D_{ij} - \frac{1}{n^2} \sum_{i, j \in Y} D_{ij}.$$
+It is near 0 when the samples are mixed together, and large values are
+evidence against $H_0$.
+
+1. Plot `registered` against `casual` for all days, colored by `type`.
+   Where do the holidays sit?
+   
+```{r}
+ggplot(bikes, aes(x = casual, y = registered, color = type)) + geom_point()
+```
+
+On the scatterplot, the holidays sit squarely inside the weekend cloud—characterized by relatively high casual ridership and moderate registered ridership—rather than along the steep upper-left commuter band formed by working days (which have very high registered and low casual counts).
+   
+   
+2. `filter` to the holidays and weekends, and call the result `wk`. Let
+   `g_wk` be `TRUE` for the holidays. Compute `D_wk`, the $N \times N$ matrix
+   of distances between every pair of days: `dist()` computes the distances
+   from the two columns, and `as.matrix()` turns its result into a matrix.
+   
+```{r}
+# Step 2: Signed r and two-sided permutation test (B = 2000)
+wk <- filter(bikes, type %in% c("holiday", "weekend"))
+g_wk <- wk$type == "holiday"
+wk$g <- g_wk
+D_wk <- select(wk, casual, registered) |> dist() |> as.matrix()
+```
+
+   
+   
+3. Write `energy(D, g)`. Each sum divided by its count is the mean of a block
+   of `D`. For example, `D[g, !g]` holds the distances between a holiday and
+   a weekend day, so `mean(D[g, !g])` is the first term without the 2.
+   
+```{r}
+energy <- function(D, g) {
+  m <- sum(g)
+  n <- sum(!g)
+  a1 <- 2 / (m * n) * sum(D[g, !g])
+  a2 <- 1 / (m^2) * sum(D[g, g])
+  a3 <- 1 / (n^2) * sum(D[!g, !g])
+  a1 - a2 - a3
+}
+
+energy(D_wk, wk$g)
+```
+   
+4. Write `energy_null(D, g)`, which shuffles `g` with `sample(g)` $B = 2000$
+   times and returns `energy` on each shuffle. `D` does not change between
+   shuffles, so compute it once.
+   
+```{r}
+energy_null <- function(D, g, B = 2000) {
+  replicate(B, energy(D, sample(g)))
+}
+
+null_wk <- energy_null(D_wk, wk$g)
+```
+
+```{r}
+plot_null(null_wk, energy(D_wk, wk$g))
+```
+
+```{r}
+pval(null_wk, energy(D_wk, wk$g))
+```
+
+   
+5. For holidays against weekends, report the $p$-value and plot the null
+   distribution with `plot_null()`. Then make `wd`, `g_wd` and `D_wd` the
+   same way for holidays against working days, and do the same. Which group
+   do holidays resemble?
+   
+```{r, cache = TRUE}
+# Step 5: Holidays vs. working days
+wd <- filter(bikes, type %in% c("holiday", "working"))
+g_wd <- wd$type == "holiday"
+D_wd <- select(wd, casual, registered) |> dist() |> as.matrix()
+
+null_wd <- energy_null(D_wd, g_wd)
+pval(null_wd, energy(D_wd, g_wd))
+plot_null(null_wd, energy(D_wd, g_wd))
+```
+
+For holidays against weekends, the permutation $p$-value is `r round(pval(null_wk, energy(D_wk, g_wk)), 4)`, giving no evidence of a difference in distribution. For holidays against working days, the observed energy statistic lies far above the entire null distribution ($p = `r round(pval(null_wd, energy(D_wd, g_wd)), 4)`$). Therefore, **riders treat holidays like weekends**, not like working days.
+
+## E.2: Pearson and distance correlation (in class)
+
+Are rentals related to humidity? Test $H_0$: `humidity` and `total` are
+independent, by shuffling `total` against `humidity`. Pearson's $r$ is one
+statistic, and distance correlation is another.
+
+For $n$ pairs $(x_i, y_i)$, let $a_{ij} = |x_i - x_j|$ and double-center it,
+$$\widetilde{a}_{ij} = a_{ij} - \bar a_{i \cdot} - \bar a_{\cdot j} + \bar a_{\cdot \cdot},$$
+with row means, column means and the overall mean. Do the same for
+$b_{ij} = |y_i - y_j|$. Then
+$$\text{dCov}_n^2(x, y) = \frac{1}{n^2} \sum_{i, j} \widetilde{a}_{ij} \widetilde{b}_{ij}, \qquad
+\text{dCor}_n(x, y) = \sqrt{\frac{\text{dCov}_n^2(x, y)}{\sqrt{\text{dCov}_n^2(x, x) \, \text{dCov}_n^2(y, y)}}}.$$
+The population dCor is 0 only under independence.
+
+1. Plot `total` against `humidity`, adding
+   `geom_smooth(method = "loess", formula = y ~ x)`.
+   
+```{r}
+ggplot(bikes, aes(x = humidity, y = total)) + geom_point() +
+  geom_smooth(method = "loess", formula = y ~ x)
+```
+
+   
+2. Let `x <- bikes$humidity` and `y <- bikes$total`. Compute $r$, and a
+   two-sided permutation $p$-value from $B = 2000$ shuffles of `y`, using
+   $|r|$. Plot the null distribution of $r$.
+
+```{r}
+# Step 2: Signed r and two-sided permutation test (B = 2000)
+x <- bikes$humidity
+y <- bikes$total
+r_obs <- cor(x, y)
+r_obs
+
+r_null <- replicate(2000, cor(x, sample(y)))
+plot_null(r_null, r_obs) + geom_vline(xintercept = -r_obs, color = "red")
+pval(abs(r_null), abs(r_obs))
+```
+
+
+3. Write `center(D)`, which computes $\widetilde{a}$ from $a$.
+   `outer(rowMeans(D), colMeans(D), "+")` is the matrix of row mean plus
+   column mean.
+   
+```{r}
+center <- function(D) { D - outer(rowMeans(D), colMeans(D), `+`)  + mean(D) }
+```
+   
+4. Write `dcor(A, B)` for two centered matrices. Each sum divided by $n^2$ is
+   a `mean()`. Center the distance matrices of `x` and `y` once, as `A` and
+   `Bc`.
+   
+```{r}
+dcor <- function(A, B) {
+  dcov <- mean(A*B)
+  dA <- mean(A*A)
+  dB <- mean(B*B)
+  sqrt(dcov / sqrt(dA * dB))
+}
+
+A <- center(as.matrix(dist(x)))
+Bc <- center(as.matrix(dist(y)))
+
+obs_dcor <- dcor(A, Bc)
+obs_dcor
+```
+   
+5. Shuffle with `p <- sample(nrow(bikes))` and `Bc[p, p]`, $B = 999$ times.
+   Shuffling `y` moves the rows and columns of its distance matrix together,
+   and centering commutes with that, so `Bc` is computed only once. Report
+   dCor, the largest null value and the $p$-value, and plot the null
+   distribution.
+   
+```{r, cache = TRUE}
+# Step 5: Distance correlation permutation test (B = 999)
+null_dcor <- replicate(999, {
+  p <- sample(nrow(bikes))
+  dcor(A, Bc[p, p])
+})
+
+c(dcor = obs_dcor,
+  max_null = max(null_dcor),
+  p_value = pval(null_dcor, obs_dcor))
+plot_null(null_dcor, obs_dcor)
+```
+   
+6. Compute $r$ separately for days with humidity below 60 and at or above 60.
+   Use this and the plot to explain why $r$ is small while dCor rejects.
+   
+```{r}
+# Step 6: Separate correlations below 60% humidity vs. 60% and above
+low_hum <- bikes$humidity < 60
+c(r_below_60 = cor(x[low_hum], y[low_hum]),
+  r_60_or_above = cor(x[!low_hum], y[!low_hum]))
+```
+
+For days with humidity below 60%, the correlation with rentals is positive (`r round(cor(x[low_hum], y[low_hum]), 3)`), whereas for days with humidity at or above 60%, the correlation is negative (`r round(cor(x[!low_hum], y[!low_hum]), 3)`). As shown by the hump-shaped LOESS curve in Step 1, rentals initially increase as humidity rises from very dry (often cold winter) conditions into moderate weather, then drop sharply on very humid or rainy days. Because Pearson's $r$ only measures a single global linear trend, these opposite slopes largely cancel out ($r = `r round(r_obs, 3)`$), whereas distance correlation captures any non-linear dependence and decisively rejects independence ($p = `r pval(null_dcor, obs_dcor)`$).
+
+## E.3(a): Nearest neighbors and units (outside class)
+
+Does the nearest-neighbor test also tell holidays from working days, and
+does its answer depend on the units? The comparison is 21 days against 500.
+
+Let $N(i)$ be the day closest to day $i$, other than $i$ itself. Two statistics
+count days whose nearest neighbor has the same label:
+$$T_{NN} = \sum_i \mathbf{1}\{g_i = g_{N(i)}\}, \qquad T_{\text{hol}} = \sum_i \mathbf{1}\{g_i \text{ and } g_{N(i)} \text{ are both holidays}\}.$$
+Both are one-sided: large values are evidence against $H_0$.
+
+1. Write `nearest(D)`, which returns $N(i)$ for every $i$, and `t_nn(nn, g)`,
+   as in the deck. Also write `t_hol(nn, g)`, which is `sum(g & g[nn])`.
+2. Write `nn_tests(D, g)`, which finds the neighbors once, computes both
+   statistics on the same $B = 2000$ shuffles, and returns each one's observed
+   value, null mean and $p$-value. Inside `replicate`, shuffle once and return
+   `c(all = t_nn(nn, s), holiday = t_hol(nn, s))`. Run it on `D_wd`.
+3. Under $H_0$ a day's nearest neighbor has a label drawn at random from the
+   other 520 days. About what fraction of working days have a working-day
+   neighbor? Use this to explain which statistic is more sensitive.
+4. Report the SDs of `casual` and `registered` in `wd`. Rerun the energy test
+   and `nn_tests` with the columns standardized by `scale()`. Which coordinate
+   dominates the unscaled distance, and which results changed? Both columns
+   count riders. Which scale would you use, and why?
+
+```{r}
+# 1. Nearest neighbor index and statistics
+nearest <- function(D) {
+  diag(D) <- Inf
+  apply(D, 1, which.min)
+}
+
+t_nn <- function(nn, g) sum(g == g[nn])
+t_hol <- function(nn, g) sum(g & g[nn])
+
+# 2. Combined permutation test function (B = 2000)
+nn_tests <- function(D, g, B = 2000) {
+  nn <- nearest(D)
+  obs <- c(all = t_nn(nn, g), holiday = t_hol(nn, g))
+  null_mat <- replicate(B, {
+    s <- sample(g)
+    c(all = t_nn(nn, s), holiday = t_hol(nn, s))
+  })
+  data.frame(
+    observed = obs,
+    null_mean = rowMeans(null_mat),
+    p_value = c(
+      all = pval(null_mat["all", ], obs["all"]),
+      holiday = pval(null_mat["holiday", ], obs["holiday"])
+    )
+  )
+}
+
+nn_tests(D_wd, g_wd)
+```
+
+Under $H_0$, a working day's nearest neighbor is drawn at random from the other $520$ days, of which $499$ are working days, so **$499 / 520 \approx 96.0\%$** of working days have a working-day neighbor. Because working days make up $96\%$ of the sample, $T_{NN}$ is dominated by working-day matches (averaging ~480 out of 521 under $H_0$), and random noise among those 500 working days drowns out the signal from the 21 holidays. In contrast, $T_{\text{hol}}$ counts only pairs where *both* days are holidays (null mean $21 \times 20 / 520 \approx 0.81$), directly isolating whether holidays cluster together and making **`t_hol` much more sensitive**.
+
+```{r}
+# 4. SDs in wd and standardized comparison
+sds_wd <- sapply(select(wd, casual, registered), sd)
+sds_wd
+
+D_wd_scaled <- select(wd, casual, registered) |> scale() |> dist() |> as.matrix()
+
+c(energy_p_unscaled = pval(null_wd, energy(D_wd, g_wd)),
+  energy_p_scaled = pval(energy_null(D_wd_scaled, g_wd), energy(D_wd_scaled, g_wd)))
+nn_tests(D_wd_scaled, g_wd)
+```
+
+In `wd`, `registered` has a much larger SD (`r round(sds_wd["registered"], 1)`) than `casual` (`r round(sds_wd["casual"], 1)`), so **`registered` dominates** the unscaled Euclidean distance (contributing roughly `r round((sds_wd["registered"] / sds_wd["casual"])^2, 1)` times as much to squared distance). When standardized with `scale()`, `casual` is given equal weight; `energy` and `holiday` (`t_hol`) still strongly reject $H_0$ ($p \approx 0.0005$), whereas the noisier `all` (`t_nn`) statistic shifts noticeably because rescaling alters nearest-neighbor pairings among the 500 working days.
+
+**Which scale to use:** The **unscaled** (raw rider count) coordinates are more appropriate here. Because both `casual` and `registered` are measured in the exact same physical unit—number of riders—a difference of 100 casual riders and 100 registered riders represent equal magnitudes of bicycle demand. Standardizing divides `casual` by a much smaller SD, artificially magnifying small fluctuations in casual rentals relative to registered rentals.
+
+## E.3(b): A two-sample test is a test of independence (outside class)
+
+Is a two-sample test a test of independence? The holiday and weekend data
+can be read as pairs $(X_i, L_i)$, with
+$X_i$ = (`casual`, `registered`) and $L_i = 1$ for a holiday, 0 for a weekend
+day. $F = G$ says $X$ is independent of $L$.
+
+1. Compute $\text{dCov}_n^2(X, L)$ = `mean(A * B)`, with `A` the centered
+   `D_wk` and `B` the centered distance matrix of `as.numeric(g_wk)`.
+2. Divide it by `energy(D_wk, g_wk)`, and compare the ratio with
+   $2(mn/N^2)^2$, where $m$ and $n$ are the group sizes and $N = m + n$.
+3. Shuffling the labels does not change $m$ and $n$. What does that say
+   about the $p$-values of the energy test and the dCov test of independence
+   on the same shuffles?
+   
+```{r}
+# 1 & 2. Compute dCov^2(X, L) and compare its ratio to energy(D_wk, g_wk)
+A_wk <- center(D_wk)
+B_wk <- center(as.matrix(dist(as.numeric(g_wk))))
+
+dcov2_wk <- mean(A_wk * B_wk)
+e_wk <- energy(D_wk, g_wk)
+
+m_wk <- sum(g_wk)
+n_wk <- sum(!g_wk)
+N_wk <- m_wk + n_wk
+theo_ratio <- 2 * (m_wk * n_wk / N_wk^2)^2
+
+c(dcov2 = dcov2_wk,
+  energy = e_wk,
+  observed_ratio = dcov2_wk / e_wk,
+  theoretical_ratio = theo_ratio)
+```
+
+The observed ratio $\text{dCov}_n^2(X, L) / \widehat{E}$ matches $2(mn / N^2)^2$ (`r round(theo_ratio, 6)`) to machine precision.
+
+Because shuffling the group labels preserves the group sizes $m$ and $n$ (and total $N = m + n$), the proportionality constant $c = 2(mn / N^2)^2 > 0$ is identical on the observed data and on every shuffle: $\text{dCov}_n^2(X, L^*) = c \, \widehat{E}^*$ for every permutation. Multiplying both the observed statistic and all null replicates by the same strictly positive constant preserves every $\ge$ comparison identically, so **the energy test and the $\text{dCov}_n^2$ test of independence yield the exact same $p$-value** on the same shuffles.
+
+## E.3(c): Weather on working days (outside class)
+
+Is the weather different on working days? `weather` is 1 (clear), 2 (mist
+or cloud) or 3 (light rain or snow), and `workingday` is 0 or 1.
+
+1. Make the table of `weather` against `workingday`.
+2. Compute midranks with `s <- rank(bikes$weather)`. Check the three distinct
+   values against $\#\{\text{lower categories}\} + (\#\{\text{this category}\} + 1)/2$,
+   computed from the counts.
+3. Let $W$ be the sum of the working days' midranks. Under $H_0$, $W$ has mean
+   $m(N + 1)/2$, with $m$ working days out of $N = 731$. Shuffle `workingday`
+   $B = 4000$ times, and compute the two-sided $p$-value from
+   $|W^* - m(N + 1)/2| \ge |W - m(N + 1)/2|$. Plot the null distribution of
+   $W$.
+4. Compare with `wilcox.test(s[g], s[!g], exact = FALSE)$p.value`, where `g`
+   marks working days. Is the weather different on working days?
+
+```{r}
+# 1. Table of weather against workingday
+tab_weather <- table(weather = bikes$weather, workingday = bikes$workingday)
+tab_weather
+```
+
+```{r}
+# 2. Midranks check
+s <- rank(bikes$weather)
+counts <- as.numeric(table(bikes$weather))
+lower <- c(0, cumsum(counts)[-length(counts)])
+formula_midranks <- lower + (counts + 1) / 2
+
+rbind(from_rank = sort(unique(s)), from_formula = formula_midranks)
+```
+
+```{r, cache = TRUE}
+# 3. Permutation test on sum of working-day midranks (B = 4000)
+g_work <- bikes$workingday == 1
+m_work <- sum(g_work)
+N_tot <- nrow(bikes)
+
+W_obs <- sum(s[g_work])
+W_mean <- m_work * (N_tot + 1) / 2
+
+W_null <- replicate(4000, sum(s[sample(g_work)]))
+p_perm_weather <- (1 + sum(abs(W_null - W_mean) >= abs(W_obs - W_mean))) / (4000 + 1)
+
+c(W_obs = W_obs, W_null_mean = W_mean, p_perm = p_perm_weather)
+plot_null(W_null, W_obs)
+```
+
+```{r}
+# 4. Compare with wilcox.test
+p_wilcox_weather <- wilcox.test(s[g_work], s[!g_work], exact = FALSE)$p.value
+c(p_perm = p_perm_weather, p_wilcox = p_wilcox_weather)
+```
+
+The permutation $p$-value (`r round(p_perm_weather, 4)`) and the Wilcoxon rank-sum $p$-value (`r round(p_wilcox_weather, 4)`) agree closely, as `wilcox.test` evaluates the same midrank-sum statistic using a tie-corrected normal approximation to the null distribution. Because the $p$-value is well above $0.05$, **weather is not significantly different on working days** compared to weekends and holidays—which makes sense, since weather does not follow the human workweek calendar.
